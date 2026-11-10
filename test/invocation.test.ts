@@ -74,6 +74,29 @@ describe("createInvocationPlan", () => {
     expect(plan.args).not.toContain("--settings");
   });
 
+  it("plans Claude so a proxy-held subscription token works and user config stays out", () => {
+    const plan = createInvocationPlan(agent("claude"), request());
+    const settingIndex = plan.args.indexOf("--setting-sources");
+
+    expect(settingIndex).toBeGreaterThan(-1);
+    expect(plan.args[settingIndex + 1]).toBe("");
+    expect(plan.args).toEqual(expect.arrayContaining([
+      "--strict-mcp-config",
+      "--disable-slash-commands",
+      "--no-session-persistence",
+      "--permission-prompts",
+      "none",
+    ]));
+    // --bare ignores CLAUDE_CODE_OAUTH_TOKEN, so it would break subscription auth.
+    expect(plan.args).not.toContain("--bare");
+    expect(plan.env).toEqual({
+      EVAL_RUN: "1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_AUTOUPDATER: "1",
+    });
+    expect(Object.keys(plan.env).join(" ")).not.toMatch(/API_KEY|AUTH_TOKEN|OAUTH_TOKEN|BASE_URL/);
+  });
+
   it("disables the Codex inner sandbox without using its blanket bypass flag", () => {
     const plan = createInvocationPlan(agent("codex"), request());
 
