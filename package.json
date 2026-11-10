@@ -28,6 +28,8 @@
     "./probe": "./dist/probe/index.js",
     "./resolve": "./dist/resolve/index.js",
     "./invocation": "./dist/invocation/index.js",
+    "./support": "./dist/support/index.js",
+    "./mcp": "./dist/mcp/index.js",
     "./result": "./dist/result/index.js",
     "./usage": "./dist/usage/index.js"
   },

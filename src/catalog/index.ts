@@ -47,6 +47,8 @@ export type {
   InvocationRequest,
   InvocationSupportFile,
   HttpMcpServer,
+  McpServer,
+  StdioMcpServer,
   NormalizedResult,
   NormalizedUsage,
   ProbeCommand,

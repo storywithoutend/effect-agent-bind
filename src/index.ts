@@ -7,6 +7,8 @@ export type {
   InvocationRequest,
   InvocationSupportFile,
   HttpMcpServer,
+  McpServer,
+  StdioMcpServer,
   NormalizedResult,
   NormalizedUsage,
   ProbeCommand,
@@ -35,5 +37,12 @@ export {
   createInvocationPlan,
   InvocationPlanError,
 } from "./invocation/index.js";
+export {
+  needsSupportDir,
+  prepareInvocation,
+  SupportDirError,
+  writeSupportFiles,
+} from "./support/index.js";
+export { McpConfigError, validateMcpServers } from "./mcp/index.js";
 export { normalizeResult } from "./result/index.js";
 export { normalizeUsage } from "./usage/index.js";

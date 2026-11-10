@@ -4,7 +4,7 @@ import {
   isAgentId,
   type AgentId,
   type AgentSelection,
-  type HttpMcpServer,
+  type McpServer,
   type InvocationRequest,
 } from "../catalog/index.js";
 import {
@@ -32,6 +32,8 @@ options:
   --model <model-id>
   --provider <provider-id>
   --mcp <name=url>             Repeat for each HTTP MCP server
+  --mcp-stdio <name=command>   Repeat for each stdio MCP server (no arguments)
+  --support-dir <directory>    Where the caller will write support files (Pi + MCP)
   --prefer <comma-separated-agent-ids>
 `);
 };
@@ -47,19 +49,27 @@ const flags = (name: string): readonly string[] => args.flatMap(
     : [],
 );
 
-const parseMcpServers = (): readonly HttpMcpServer[] => flags("--mcp").map((value) => {
+const splitNamed = (flagName: string, value: string): readonly [string, string] => {
   const separator = value.indexOf("=");
   if (separator <= 0 || separator === value.length - 1) {
     throw new InvocationPlanError(
       "invalid_request",
-      "--mcp must use the form name=url",
+      `${flagName} must use the form name=value`,
     );
   }
-  return {
-    name: value.slice(0, separator),
-    url: value.slice(separator + 1),
-  };
-});
+  return [value.slice(0, separator), value.slice(separator + 1)];
+};
+
+const parseMcpServers = (): readonly McpServer[] => [
+  ...flags("--mcp").map((value): McpServer => {
+    const [name, url] = splitNamed("--mcp", value);
+    return { name, transport: "http", url };
+  }),
+  ...flags("--mcp-stdio").map((value): McpServer => {
+    const [name, command] = splitNamed("--mcp-stdio", value);
+    return { name, transport: "stdio", command };
+  }),
+];
 
 const parseAgentIds = (value: string | undefined): readonly AgentId[] => {
   if (!value) return [];
@@ -98,6 +108,7 @@ const invocationRequest = (): InvocationRequest => {
     model: flag("--model"),
     provider: flag("--provider"),
     mcpServers: parseMcpServers(),
+    supportDir: flag("--support-dir"),
     session: "ephemeral",
     userConfig: "auth-only",
     permissionMode: "unattended",

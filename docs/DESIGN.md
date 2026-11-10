@@ -29,9 +29,9 @@ An invocation plan contains vendor command-line details, not security claims. It
 - session and user-config mode;
 - the vendor permission mode used for unattended execution.
 
-It may contain non-secret support files required by a harness, such as Pi's isolated `mcp.json`. The caller validates their relative paths and materializes them inside its workspace. It does not contain credentials, sandbox policy, generated extensions, network rules, path-confinement code, or isolation receipts.
+It may contain non-secret support files required by a harness, today only Pi's static MCP bridge extension (identical bytes on every run; the server list travels in an environment variable). The caller writes them under the request's `supportDir`; `effect-agent-bind/support` offers a scoped temporary directory for host runs. It does not contain credentials, sandbox policy, generated extensions, network rules, path-confinement code, or isolation receipts.
 
-HTTP MCP endpoints are part of the invocation request because their provider-specific configuration belongs with the other harness details. Claude receives an inline `mcpServers` configuration and exact `mcp__server__tool` allowlist entries supplied by the caller. Codex receives equivalent `mcp_servers` configuration overrides. Pi receives a support file under an isolated agent directory. Other harnesses fail closed until they have a route that preserves auth-only user configuration.
+MCP servers (stdio or streamable HTTP) are part of the invocation request because their harness-specific configuration belongs with the other harness details. Secrets are references to environment variable names, never values, and the plan reports them in `requiredEnv`. Claude receives an inline `--mcp-config` and `mcp__<server>__<tool>` allowlist entries. Codex receives `mcp_servers` overrides and `enabled_tools`. Pi loads only the built-in MCP extension plus the bridge extension, without moving its agent directory. Other harnesses fail closed until they have a route that preserves auth-only user configuration.
 
 Claude and Pi expose a `files` profile that omits process tools. The `full` profile includes the normal shell tool. Codex and the other cataloged harnesses fail closed when asked for `files` because their tool surfaces cannot make that promise reliably.
 

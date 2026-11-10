@@ -1,96 +1,30 @@
-import { resolve } from "node:path";
-
 import type {
   AgentId,
   InvocationPlan,
   InvocationRequest,
   ResolvedAgent,
 } from "../catalog/index.js";
+import {
+  claudeMcpAllowedTools,
+  claudeMcpConfig,
+  codexMcpOverrides,
+  McpConfigError,
+  mcpRequiredEnv,
+  PI_MCP_BRIDGE,
+  PI_MCP_BRIDGE_FILE,
+  PI_MCP_ENV,
+  PI_MCP_RESOURCE_TOOLS,
+  piMcpServersEnv,
+  piMcpToolPatterns,
+  validateMcpServers,
+} from "../mcp/index.js";
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1_000;
-const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/;
-const MCP_TOOL_NAME = /^[A-Za-z0-9_-]+$/;
+const MCP_AGENTS: readonly AgentId[] = ["claude", "codex", "pi"];
 
 const mcpServers = (
   request: InvocationRequest,
 ): NonNullable<InvocationRequest["mcpServers"]> => request.mcpServers ?? [];
-
-const validateMcpServers = (request: InvocationRequest): void => {
-  const names = new Set<string>();
-  for (const server of mcpServers(request)) {
-    if (!MCP_SERVER_NAME.test(server.name)) {
-      throw new InvocationPlanError(
-        "invalid_request",
-        `MCP server name '${server.name}' must contain only letters, digits, '_' or '-'`,
-      );
-    }
-    if (names.has(server.name)) {
-      throw new InvocationPlanError(
-        "invalid_request",
-        `duplicate MCP server name '${server.name}'`,
-      );
-    }
-    names.add(server.name);
-    let url: URL;
-    try {
-      url = new URL(server.url);
-    } catch {
-      throw new InvocationPlanError(
-        "invalid_request",
-        `MCP server '${server.name}' has an invalid URL`,
-      );
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new InvocationPlanError(
-        "invalid_request",
-        `MCP server '${server.name}' must use HTTP or HTTPS`,
-      );
-    }
-    const tools = new Set<string>();
-    for (const tool of server.tools ?? []) {
-      if (!MCP_TOOL_NAME.test(tool)) {
-        throw new InvocationPlanError(
-          "invalid_request",
-          `MCP tool '${tool}' on server '${server.name}' must contain only letters, digits, '_' or '-'`,
-        );
-      }
-      if (tools.has(tool)) {
-        throw new InvocationPlanError(
-          "invalid_request",
-          `duplicate MCP tool '${tool}' on server '${server.name}'`,
-        );
-      }
-      tools.add(tool);
-    }
-  }
-};
-
-const claudeMcpConfig = (request: InvocationRequest): string => JSON.stringify({
-  mcpServers: Object.fromEntries(
-    mcpServers(request).map((server) => [
-      server.name,
-      { type: "http", url: server.url },
-    ]),
-  ),
-});
-
-const mcpToolNames = (
-  server: NonNullable<InvocationRequest["mcpServers"]>[number],
-): readonly string[] => (server.tools ?? []).map(
-  (tool) => `mcp__${server.name.replaceAll("-", "_")}__${tool}`,
-);
-
-const piMcpConfig = (request: InvocationRequest): string => `${JSON.stringify({
-  mcpServers: Object.fromEntries(
-    mcpServers(request).map((server) => [
-      server.name,
-      {
-        url: server.url,
-        exposure: "direct",
-      },
-    ]),
-  ),
-}, null, 2)}\n`;
 
 export class InvocationPlanError extends Error {
   readonly _tag = "InvocationPlanError";
@@ -115,7 +49,9 @@ const basePlan = (
   permissionMode: string,
   env: Readonly<Record<string, string>> = {},
   supportFiles: InvocationPlan["supportFiles"] = [],
-): InvocationPlan => ({
+): InvocationPlan => {
+  const requiredEnv = mcpRequiredEnv(mcpServers(request));
+  return {
   agentId: agent.id,
   command: agent.binary,
   args,
@@ -127,8 +63,10 @@ const basePlan = (
   session: request.session,
   userConfig: request.userConfig,
   permissionMode,
-  ...(supportFiles.length === 0 ? {} : { supportFiles }),
-});
+  ...(supportFiles.length === 0 ? {} : { supportDir: request.supportDir, supportFiles }),
+  ...(requiredEnv.length === 0 ? {} : { requiredEnv }),
+  };
+};
 
 const claudePlan = (
   agent: ResolvedAgent,
@@ -140,10 +78,10 @@ const claudePlan = (
   const servers = mcpServers(request);
   const tools = servers.length === 0
     ? baseTools
-    : `${baseTools},ReadMcpResourceTool`;
+    : `${baseTools},ListMcpResourcesTool,ReadMcpResourceTool`;
   const allowedTools = [
     tools,
-    ...servers.flatMap(mcpToolNames),
+    ...claudeMcpAllowedTools(servers),
   ].join(",");
   return basePlan(
     agent,
@@ -162,7 +100,7 @@ const claudePlan = (
       "--setting-sources",
       "",
       ...(servers.length > 0
-        ? ["--mcp-config", claudeMcpConfig(request)]
+        ? ["--mcp-config", claudeMcpConfig(servers)]
         : []),
       "--strict-mcp-config",
       "--disable-slash-commands",
@@ -199,22 +137,48 @@ const codexPlan = (
       "danger-full-access",
       "-C",
       request.cwd,
-      ...mcpServers(request).flatMap((server) => [
-        "-c",
-        `mcp_servers.${server.name}.url=${JSON.stringify(server.url)}`,
-      ]),
+      // ChatGPT app connectors arrive as an MCP server even with --ignore-user-config.
+      "--disable",
+      "apps",
+      ...codexMcpOverrides(mcpServers(request)),
       ...modelArgs("--model", request.model),
       request.prompt,
     ],
     "never-danger-full-access",
   );
 
+const PI_BUILTIN_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"] as const;
+
+const piToolArgs = (request: InvocationRequest): readonly string[] => {
+  const servers = mcpServers(request);
+  if (servers.length === 0) {
+    return [
+      "--tools",
+      "+grep,+find,+ls",
+      ...(request.tools === "files" ? ["--exclude-tools", "bash"] : []),
+    ];
+  }
+  // An explicit allowlist that names mcp__ entries also filters MCP tools, so only
+  // the requested servers' tools reach the model.
+  const builtins = PI_BUILTIN_TOOLS.filter((tool) => request.tools === "full" || tool !== "bash");
+  return [
+    "--tools",
+    [...builtins, ...PI_MCP_RESOURCE_TOOLS, ...piMcpToolPatterns(servers)].join(","),
+    ...(request.tools === "files" ? ["--exclude-tools", "bash"] : []),
+  ];
+};
+
 const piPlan = (
   agent: ResolvedAgent,
   request: InvocationRequest,
 ): InvocationPlan => {
   const servers = mcpServers(request);
-  const agentDirectory = resolve(request.cwd, ".pi-agent");
+  if (servers.length > 0 && !request.supportDir) {
+    throw new InvocationPlanError(
+      "invalid_request",
+      "pi MCP servers need supportDir for the bridge extension; use prepareInvocation from effect-agent-bind/support",
+    );
+  }
   return basePlan(
     agent,
     request,
@@ -223,27 +187,28 @@ const piPlan = (
       "--mode",
       "json",
       ...(request.session === "ephemeral" ? ["--no-session"] : []),
-      ...(servers.length === 0 ? ["--no-extensions", "--no-mcp"] : []),
+      "--no-extensions",
+      ...(servers.length === 0
+        ? ["--no-mcp"]
+        : ["-e", "builtin:mcp", "-e", `${request.supportDir}/${PI_MCP_BRIDGE_FILE}`]),
       "--no-skills",
       "--no-prompt-templates",
       "--no-themes",
       "--no-context-files",
       "--no-approve",
-      "--tools",
-      "+grep,+find,+ls",
-      ...(request.tools === "files" ? ["--exclude-tools", "bash"] : []),
+      ...piToolArgs(request),
       ...modelArgs("--provider", request.provider),
       ...modelArgs("--model", request.model),
       "--",
       request.prompt,
     ],
-    servers.length === 0 ? "built-in-tools" : "built-in-tools+isolated-mcp",
-    servers.length === 0 ? {} : { PI_CODING_AGENT_DIR: agentDirectory },
+    servers.length === 0 ? "built-in-tools" : "built-in-tools+mcp-bridge",
+    servers.length === 0 ? {} : { [PI_MCP_ENV]: piMcpServersEnv(servers) },
     servers.length === 0
       ? []
-      : [{ relativePath: ".pi-agent/mcp.json", content: piMcpConfig(request) }],
+      : [{ relativePath: PI_MCP_BRIDGE_FILE, content: PI_MCP_BRIDGE }],
   );
-}
+};
 
 const geminiPlan = (
   agent: ResolvedAgent,
@@ -316,12 +281,20 @@ export const createInvocationPlan = (
   if (!request.cwd) {
     throw new InvocationPlanError("invalid_request", "cwd must not be empty");
   }
-  validateMcpServers(request);
-  if (mcpServers(request).length > 0 && !["claude", "codex", "pi"].includes(agent.id)) {
+  try {
+    validateMcpServers(mcpServers(request));
+  } catch (cause) {
+    if (cause instanceof McpConfigError) throw new InvocationPlanError("invalid_request", cause.message);
+    throw cause;
+  }
+  if (mcpServers(request).length > 0 && !MCP_AGENTS.includes(agent.id)) {
     throw new InvocationPlanError(
       "unsupported_policy",
-      `${agent.id} has no fail-closed HTTP MCP invocation plan`,
+      `${agent.id} has no fail-closed MCP invocation plan`,
     );
+  }
+  if (request.supportDir !== undefined && !request.supportDir.startsWith("/")) {
+    throw new InvocationPlanError("invalid_request", "supportDir must be an absolute path");
   }
   if (request.userConfig === "inherit") {
     throw new InvocationPlanError(
@@ -342,5 +315,10 @@ export const createInvocationPlan = (
       `${agent.id} has no unattended invocation without a blanket approval flag`,
     );
   }
-  return build(agent, request);
+  try {
+    return build(agent, request);
+  } catch (cause) {
+    if (cause instanceof McpConfigError) throw new InvocationPlanError("unsupported_policy", cause.message);
+    throw cause;
+  }
 };

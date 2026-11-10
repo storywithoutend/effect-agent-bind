@@ -102,7 +102,8 @@ describe("createInvocationPlan", () => {
         },
       },
     });
-    expect(plan.args.join(" ")).toContain("mcp__ens_wiki__grep_wiki");
+    // Claude permission rules keep the server name as written (verified on 2.1.317).
+    expect(plan.args.join(" ")).toContain("mcp__ens-wiki__grep_wiki");
     expect(plan.args.join(" ")).toContain("ReadMcpResourceTool");
   });
 
@@ -131,9 +132,10 @@ describe("createInvocationPlan", () => {
       .toThrow(InvocationPlanError);
   });
 
-  it("adds an isolated Pi MCP configuration support file", () => {
+  it("adds Pi MCP servers through the bridge extension without moving the agent dir", () => {
     const plan = createInvocationPlan(agent("pi"), request({
       cwd: "/workspace/eval",
+      supportDir: "/workspace/.support",
       mcpServers: [{
         name: "wiki",
         url: "http://127.0.0.1:8787/mcp",
@@ -141,20 +143,13 @@ describe("createInvocationPlan", () => {
       }],
     }));
 
-    expect(plan.env.PI_CODING_AGENT_DIR).toBe("/workspace/eval/.pi-agent");
-    expect(plan.args).not.toContain("--no-extensions");
+    expect(plan.env).not.toHaveProperty("PI_CODING_AGENT_DIR");
+    expect(plan.args).toContain("--no-extensions");
     expect(plan.args).not.toContain("--no-mcp");
-    expect(plan.supportFiles).toEqual([{
-      relativePath: ".pi-agent/mcp.json",
-      content: `${JSON.stringify({
-        mcpServers: {
-          wiki: {
-            url: "http://127.0.0.1:8787/mcp",
-            exposure: "direct",
-          },
-        },
-      }, null, 2)}\n`,
-    }]);
+    expect(JSON.parse(plan.env.AGENT_BIND_PI_MCP_SERVERS ?? "{}")).toEqual({
+      wiki: { url: "http://127.0.0.1:8787/mcp", exposure: "direct" },
+    });
+    expect(plan.supportFiles?.map((file) => file.relativePath)).toEqual(["pi-mcp-servers.mjs"]);
   });
 
   it("fails closed when an agent has no HTTP MCP plan", () => {

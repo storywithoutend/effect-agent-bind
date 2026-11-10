@@ -80,9 +80,53 @@ Automatic selection fails when multiple installed agents match unless the caller
 
 Unattended plans assume the caller already provides the security boundary. In particular, the Codex plan disables Codex's inner sandbox and sets a non-interactive approval policy. Do not execute unattended plans directly on an untrusted host workspace.
 
-Plans contain command, arguments, cwd, environment additions, model, timeout, output format, session mode, permission mode, and optional non-secret support files. They contain no generated policy files, sandbox profiles, isolation receipts, credential material, or host execution code. The caller validates and materializes support files inside its workspace before execution.
+Plans contain command, arguments, cwd, environment additions, model, timeout, output format, session mode, permission mode, required environment names, and optional non-secret support files. They contain no generated policy files, sandbox profiles, isolation receipts, credential material, or host execution code. The caller validates and materializes support files inside its workspace before execution.
 
-`mcpServers` accepts allowlisted HTTP or HTTPS endpoints. Its optional `tools` list names the exact MCP tools Claude may call without a permission prompt. Claude plans also enable MCP resource reads. Claude and Codex receive native MCP configuration in their arguments. Pi receives an isolated `mcp.json` support file and `PI_CODING_AGENT_DIR` environment override. Other harnesses fail closed because the package cannot configure MCP without inheriting user configuration.
+### MCP servers
+
+`mcpServers` is one interface for every harness that supports MCP (Claude, Codex, Pi). Each entry is either stdio or streamable HTTP:
+
+```ts
+const wiki: McpServer = {
+  name: "ens-wiki",
+  transport: "http",
+  url: "http://127.0.0.1:8787/mcp",
+  bearerTokenEnv: "ENS_WIKI_TOKEN", // optional: Authorization: Bearer $ENS_WIKI_TOKEN
+  tools: ["grep_wiki"],             // optional allowlist; omitted means every tool
+}
+const local: McpServer = {
+  name: "fixture",
+  transport: "stdio",
+  command: "node",
+  args: ["server.mjs"],
+  env: { MODE: "eval" },            // non-secret literals only
+  passEnv: ["FIXTURE_TOKEN"],       // forwarded by name from the agent's environment
+}
+```
+
+Secrets are never values. Literal `Authorization`/`Cookie` headers, secret-looking literal env names, and literals containing `${` (or starting with `!`, which Pi executes) are rejected. The plan lists the variable names the agent process needs in `requiredEnv`; the caller supplies them.
+
+| Harness | How servers are passed | Tool allowlist |
+|---|---|---|
+| Claude | inline `--mcp-config <json>` with `--strict-mcp-config`; secrets as `${NAME}` | `--allowedTools mcp__<name>__<tool>` (or `mcp__<name>`), name kept as written |
+| Codex | `-c mcp_servers.<name>.*` overrides with `--ignore-user-config`; secrets via `env_vars`, `bearer_token_env_var`, `env_http_headers`; `--disable apps` keeps ChatGPT connectors out | `enabled_tools` |
+| Pi | `--no-extensions -e builtin:mcp -e <supportDir>/pi-mcp-servers.mjs`; servers in `AGENT_BIND_PI_MCP_SERVERS`; secrets as `${NAME}` | explicit `--tools ...,mcp__<name>__<tool>` |
+
+Pi has no inline MCP flag, so its plan carries one static support file (the same bytes every run) and needs `supportDir`, an absolute path where the caller writes it. Pi's own agent directory, auth, and models are left alone. For host runs, `prepareInvocation` from `effect-agent-bind/support` creates a private temp directory, writes the files, and removes it when the Effect scope closes:
+
+```ts
+import { Effect } from "effect"
+import { prepareInvocation } from "effect-agent-bind/support"
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const plan = yield* prepareInvocation(agent, { ...request, mcpServers: [wiki] })
+  // run plan.command / plan.args with plan.env plus plan.requiredEnv values
+})))
+```
+
+Sandboxed callers pass their own `supportDir` to `createInvocationPlan` and write `plan.supportFiles` inside the sandbox. Gemini, Grok and Cursor fail closed when MCP servers are requested.
+
+`AGENT_BIND_REAL_CLI=1 npx vitest run test/mcp-real.test.ts` checks the wiring against the installed `claude`, `codex` and `pi` with a scripted local model endpoint and a fake MCP server, so no provider is called.
 
 The package never reads provider configuration or credential file contents. Probing checks allowlisted binary names and version output only.
 
@@ -93,6 +137,8 @@ effect-agent-bind probe --json
 effect-agent-bind resolve --id claude --json
 effect-agent-bind plan --id claude --prompt "inspect the captures" \
   --mcp wiki=http://127.0.0.1:8787/mcp --json
+effect-agent-bind plan --id pi --prompt "inspect the captures" \
+  --mcp wiki=http://127.0.0.1:8787/mcp --support-dir /workspace/.agent-bind --json
 ```
 
 The CLI prints plans. It does not execute them.
