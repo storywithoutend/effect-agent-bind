@@ -114,6 +114,8 @@ const claudePlan = (
       ...modelArgs("--model", request.model),
     ],
     "dontAsk-allowedTools",
+    // No telemetry, error reporting, or auto-update calls; credentials stay with the caller.
+    { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
   );
 }
 
