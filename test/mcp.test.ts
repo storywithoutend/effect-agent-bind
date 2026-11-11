@@ -113,6 +113,31 @@ describe("one MCP interface across agents", () => {
     expect(argAfter(plan.args, "--disable")).toBe("apps");
   });
 
+  // Decision (David, 2026-11-11): only MCP runs get --disable apps; plain runs are unchanged.
+  it.each([
+    ["no mcpServers", {}],
+    ["an empty mcpServers list", { mcpServers: [] }],
+  ])("leaves Codex runs with %s exactly as before (no --disable apps)", (_label, overrides) => {
+    const plan = createInvocationPlan(agent("codex"), request(overrides as Partial<InvocationRequest>));
+    expect(plan.args).not.toContain("--disable");
+    expect(plan.args).not.toContain("apps");
+  });
+
+  // Decision (David, 2026-11-11): no tools list means the agent's default for that server, i.e. all its tools.
+  it("treats a server without a tools list as all of its tools on every agent", () => {
+    const open = { name: "ens-wiki", transport: "http", url: "http://127.0.0.1:8787/mcp" } as const;
+    const claude = createInvocationPlan(agent("claude"), request({ mcpServers: [open] }));
+    const claudeAllowed = argAfter(claude.args, "--allowedTools").split(",");
+    expect(claudeAllowed).toContain("mcp__ens-wiki");
+    expect(claudeAllowed.some((tool) => tool.startsWith("mcp__ens-wiki__"))).toBe(false);
+
+    const codex = createInvocationPlan(agent("codex"), request({ mcpServers: [open] }));
+    expect(codexOverrides(codex.args).some((arg) => arg.includes("enabled_tools"))).toBe(false);
+
+    const pi = createInvocationPlan(agent("pi"), request({ mcpServers: [open], supportDir: "/tmp/s" }));
+    expect(argAfter(pi.args, "--tools").split(",")).toContain("mcp__ens_wiki__*");
+  });
+
   it("loads Pi MCP servers through a static bridge extension, not a replacement agent dir", () => {
     const plan = createInvocationPlan(agent("pi"), request({
       mcpServers: [stdioWiki],
