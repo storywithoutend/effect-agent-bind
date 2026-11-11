@@ -39,6 +39,12 @@ export type ResolvedAgent = {
   readonly binary: string;
 };
 
+export type HttpMcpServer = {
+  readonly name: string;
+  readonly url: string;
+  readonly tools?: readonly string[];
+};
+
 export type AgentSelection =
   | {
       readonly kind: "explicit";
@@ -49,6 +55,11 @@ export type AgentSelection =
       readonly preference?: readonly AgentId[];
     };
 
+export type InvocationSupportFile = {
+  readonly relativePath: string;
+  readonly content: string;
+};
+
 export type InvocationRequest = {
   readonly prompt: string;
   readonly cwd: string;
@@ -56,6 +67,7 @@ export type InvocationRequest = {
   readonly model?: string;
   readonly provider?: string;
   readonly timeoutMs?: number;
+  readonly mcpServers?: readonly HttpMcpServer[];
   readonly session: "ephemeral" | "persistent";
   readonly userConfig: "auth-only" | "inherit";
   readonly permissionMode: "unattended";
@@ -74,6 +86,11 @@ export type InvocationPlan = {
   readonly session: "ephemeral" | "persistent";
   readonly userConfig: "auth-only" | "inherit";
   readonly permissionMode: string;
+  readonly supportFiles?: readonly InvocationSupportFile[];
+};
+
+export type NormalizedResult = {
+  readonly text: string;
 };
 
 export type NormalizedUsage = {

@@ -70,7 +70,7 @@ describe("createInvocationPlan", () => {
     expect(plan.permissionMode).toBe("dontAsk-allowedTools");
     expect(plan.args).toContain("dontAsk");
     expect(plan.args.join(" ")).toContain("Read,Glob,Grep,Write,Edit,Bash");
-    expect(plan.args).not.toContain("--restricted");
+    expect(plan.args).toContain("--restricted");
     expect(plan.args).not.toContain("--settings");
   });
 
@@ -83,11 +83,92 @@ describe("createInvocationPlan", () => {
     expect(plan.args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
   });
 
+  it("adds typed HTTP MCP configuration to Claude", () => {
+    const plan = createInvocationPlan(agent("claude"), request({
+      mcpServers: [{
+        name: "ens-wiki",
+        url: "http://127.0.0.1:8787/mcp",
+        tools: ["grep_wiki"],
+      }],
+    }));
+
+    const configIndex = plan.args.indexOf("--mcp-config");
+    expect(configIndex).toBeGreaterThan(-1);
+    expect(JSON.parse(plan.args[configIndex + 1] ?? "{}")).toEqual({
+      mcpServers: {
+        "ens-wiki": {
+          type: "http",
+          url: "http://127.0.0.1:8787/mcp",
+        },
+      },
+    });
+    expect(plan.args.join(" ")).toContain("mcp__ens_wiki__grep_wiki");
+    expect(plan.args.join(" ")).toContain("ReadMcpResourceTool");
+  });
+
+  it("adds typed HTTP MCP configuration to Codex", () => {
+    const plan = createInvocationPlan(agent("codex"), request({
+      mcpServers: [{ name: "wiki", url: "http://127.0.0.1:8787/mcp" }],
+    }));
+
+    expect(plan.args).toContain(
+      'mcp_servers.wiki.url="http://127.0.0.1:8787/mcp"',
+    );
+  });
+
+  it.each([
+    [[{ name: "bad name", url: "http://127.0.0.1:8787/mcp" }]],
+    [[{ name: "wiki", url: "file:///tmp/wiki" }]],
+    [[{ name: "wiki", url: "http://127.0.0.1:8787/mcp", tools: [""] }]],
+    [[{ name: "wiki", url: "http://127.0.0.1:8787/mcp", tools: ["grep_wiki,WebFetch"] }]],
+    [[{ name: "wiki", url: "http://127.0.0.1:8787/mcp", tools: ["grep_wiki", "grep_wiki"] }]],
+    [[
+      { name: "wiki", url: "http://127.0.0.1:8787/mcp" },
+      { name: "wiki", url: "http://127.0.0.1:8788/mcp" },
+    ]],
+  ])("rejects invalid MCP configuration", (mcpServers) => {
+    expect(() => createInvocationPlan(agent("claude"), request({ mcpServers })))
+      .toThrow(InvocationPlanError);
+  });
+
+  it("adds an isolated Pi MCP configuration support file", () => {
+    const plan = createInvocationPlan(agent("pi"), request({
+      cwd: "/workspace/eval",
+      mcpServers: [{
+        name: "wiki",
+        url: "http://127.0.0.1:8787/mcp",
+        tools: ["grep_wiki"],
+      }],
+    }));
+
+    expect(plan.env.PI_CODING_AGENT_DIR).toBe("/workspace/eval/.pi-agent");
+    expect(plan.args).not.toContain("--no-extensions");
+    expect(plan.args).not.toContain("--no-mcp");
+    expect(plan.supportFiles).toEqual([{
+      relativePath: ".pi-agent/mcp.json",
+      content: `${JSON.stringify({
+        mcpServers: {
+          wiki: {
+            url: "http://127.0.0.1:8787/mcp",
+            exposure: "direct",
+          },
+        },
+      }, null, 2)}\n`,
+    }]);
+  });
+
+  it("fails closed when an agent has no HTTP MCP plan", () => {
+    expect(() => createInvocationPlan(agent("gemini"), request({
+      mcpServers: [{ name: "wiki", url: "http://127.0.0.1:8787/mcp" }],
+    }))).toThrow(InvocationPlanError);
+  });
+
   it("uses Pi built-in tools without a generated extension", () => {
     const plan = createInvocationPlan(agent("pi"), request());
 
     expect(plan.permissionMode).toBe("built-in-tools");
-    expect(plan.args).toContain("read,bash,edit,write,grep,find,ls");
+    expect(plan.args).toContain("+grep,+find,+ls");
+    expect(plan.args).not.toContain("--exclude-tools");
     expect(plan.args).toContain("--provider");
     expect(plan.args).toContain("anthropic");
     expect(plan.args).not.toContain("--no-builtin-tools");
@@ -95,11 +176,19 @@ describe("createInvocationPlan", () => {
     expect(plan.args).not.toContain("--offline");
   });
 
-  it.each(["claude", "pi"] as const)("removes shell tools from the %s file-only profile", (id) => {
-    const plan = createInvocationPlan(agent(id), request({ tools: "files" }))
+  it("removes shell tools from the Claude file-only profile", () => {
+    const plan = createInvocationPlan(agent("claude"), request({ tools: "files" }));
 
-    expect(commandLine(plan)).not.toMatch(/(?:^|,)Bash(?:,|$)|(?:^|,)bash(?:,|$)/)
-  })
+    expect(commandLine(plan)).not.toMatch(/(?:^|,)Bash(?:,|$)/);
+  });
+
+  it("removes the Pi shell tool without replacing MCP tool selection", () => {
+    const plan = createInvocationPlan(agent("pi"), request({ tools: "files" }));
+    const excludeIndex = plan.args.indexOf("--exclude-tools");
+
+    expect(plan.args[excludeIndex + 1]).toBe("bash");
+    expect(plan.args).toContain("+grep,+find,+ls");
+  });
 
   it("fails closed when Codex cannot provide a file-only tool profile", () => {
     expect(() => createInvocationPlan(agent("codex"), request({ tools: "files" }))).toThrow(InvocationPlanError)

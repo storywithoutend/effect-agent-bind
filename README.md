@@ -30,6 +30,7 @@ Claude and Pi support both `full` and `files` tool profiles. Other harnesses fai
 ```ts
 import {
   createInvocationPlan,
+  normalizeResult,
   normalizeUsage,
   probeInstalledAgentsWith,
   selectAgent,
@@ -50,6 +51,11 @@ const plan = createInvocationPlan(agent, {
   cwd: "/workspace/eval",
   model: "claude-haiku-4-5",
   provider: "anthropic",
+  mcpServers: [{
+    name: "wiki",
+    url: "http://127.0.0.1:8787/mcp",
+    tools: ["grep_wiki"],
+  }],
   session: "ephemeral",
   userConfig: "auth-only",
   permissionMode: "unattended",
@@ -61,7 +67,10 @@ const result = await sandbox.exec(
   { cwd: plan.cwd, env: plan.env },
 )
 const usage = normalizeUsage(plan.agentId, result.stdout, elapsedSeconds)
+const finalResult = normalizeResult(plan.agentId, result.stdout)
 ```
+
+`normalizeResult` extracts the final assistant text from supported structured event streams. It returns `undefined` when the harness output contains no recognized final message.
 
 `probeInstalledAgents()` is the local-process convenience probe. `probeInstalledAgentsWith()` is the boundary-preserving form for containers, sandboxes, and remote workers.
 
@@ -71,7 +80,9 @@ Automatic selection fails when multiple installed agents match unless the caller
 
 Unattended plans assume the caller already provides the security boundary. In particular, the Codex plan disables Codex's inner sandbox and sets a non-interactive approval policy. Do not execute unattended plans directly on an untrusted host workspace.
 
-Plans contain only command, arguments, cwd, environment additions, model, timeout, output format, session mode, and permission mode. They contain no generated policy files, sandbox profiles, isolation receipts, credential material, or host execution code.
+Plans contain command, arguments, cwd, environment additions, model, timeout, output format, session mode, permission mode, and optional non-secret support files. They contain no generated policy files, sandbox profiles, isolation receipts, credential material, or host execution code. The caller validates and materializes support files inside its workspace before execution.
+
+`mcpServers` accepts allowlisted HTTP or HTTPS endpoints. Its optional `tools` list names the exact MCP tools Claude may call without a permission prompt. Claude plans also enable MCP resource reads. Claude and Codex receive native MCP configuration in their arguments. Pi receives an isolated `mcp.json` support file and `PI_CODING_AGENT_DIR` environment override. Other harnesses fail closed because the package cannot configure MCP without inheriting user configuration.
 
 The package never reads provider configuration or credential file contents. Probing checks allowlisted binary names and version output only.
 
@@ -80,7 +91,8 @@ The package never reads provider configuration or credential file contents. Prob
 ```sh
 effect-agent-bind probe --json
 effect-agent-bind resolve --id claude --json
-effect-agent-bind plan --id claude --prompt "inspect the captures" --json
+effect-agent-bind plan --id claude --prompt "inspect the captures" \
+  --mcp wiki=http://127.0.0.1:8787/mcp --json
 ```
 
 The CLI prints plans. It does not execute them.

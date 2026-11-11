@@ -5,6 +5,9 @@ export type {
   AgentSelection,
   InvocationPlan,
   InvocationRequest,
+  InvocationSupportFile,
+  HttpMcpServer,
+  NormalizedResult,
   NormalizedUsage,
   ProbeCommand,
   ProbeCommandResult,
@@ -32,4 +35,5 @@ export {
   createInvocationPlan,
   InvocationPlanError,
 } from "./invocation/index.js";
+export { normalizeResult } from "./result/index.js";
 export { normalizeUsage } from "./usage/index.js";

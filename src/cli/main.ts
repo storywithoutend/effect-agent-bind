@@ -4,6 +4,7 @@ import {
   isAgentId,
   type AgentId,
   type AgentSelection,
+  type HttpMcpServer,
   type InvocationRequest,
 } from "../catalog/index.js";
 import {
@@ -30,6 +31,7 @@ options:
   --cwd <directory>
   --model <model-id>
   --provider <provider-id>
+  --mcp <name=url>             Repeat for each HTTP MCP server
   --prefer <comma-separated-agent-ids>
 `);
 };
@@ -38,6 +40,26 @@ const flag = (name: string): string | undefined => {
   const index = args.indexOf(name);
   return index === -1 ? undefined : args[index + 1];
 };
+
+const flags = (name: string): readonly string[] => args.flatMap(
+  (value, index) => value === name && args[index + 1] !== undefined
+    ? [args[index + 1] ?? ""]
+    : [],
+);
+
+const parseMcpServers = (): readonly HttpMcpServer[] => flags("--mcp").map((value) => {
+  const separator = value.indexOf("=");
+  if (separator <= 0 || separator === value.length - 1) {
+    throw new InvocationPlanError(
+      "invalid_request",
+      "--mcp must use the form name=url",
+    );
+  }
+  return {
+    name: value.slice(0, separator),
+    url: value.slice(separator + 1),
+  };
+});
 
 const parseAgentIds = (value: string | undefined): readonly AgentId[] => {
   if (!value) return [];
@@ -75,6 +97,7 @@ const invocationRequest = (): InvocationRequest => {
     cwd: flag("--cwd") ?? cwd(),
     model: flag("--model"),
     provider: flag("--provider"),
+    mcpServers: parseMcpServers(),
     session: "ephemeral",
     userConfig: "auth-only",
     permissionMode: "unattended",

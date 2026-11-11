@@ -29,7 +29,9 @@ An invocation plan contains vendor command-line details, not security claims. It
 - session and user-config mode;
 - the vendor permission mode used for unattended execution.
 
-It does not contain support files, sandbox policy, generated extensions, network rules, path-confinement code, or isolation receipts.
+It may contain non-secret support files required by a harness, such as Pi's isolated `mcp.json`. The caller validates their relative paths and materializes them inside its workspace. It does not contain credentials, sandbox policy, generated extensions, network rules, path-confinement code, or isolation receipts.
+
+HTTP MCP endpoints are part of the invocation request because their provider-specific configuration belongs with the other harness details. Claude receives an inline `mcpServers` configuration and exact `mcp__server__tool` allowlist entries supplied by the caller. Codex receives equivalent `mcp_servers` configuration overrides. Pi receives a support file under an isolated agent directory. Other harnesses fail closed until they have a route that preserves auth-only user configuration.
 
 Claude and Pi expose a `files` profile that omits process tools. The `full` profile includes the normal shell tool. Codex and the other cataloged harnesses fail closed when asked for `files` because their tool surfaces cannot make that promise reliably.
 
@@ -39,6 +41,8 @@ The unattended plans are intended for an external sandbox. Claude receives an ex
 
 These flags are harness configuration, not isolation. A caller must not run an unattended plan in an untrusted host checkout.
 
-## Usage normalization
+## Result and usage normalization
 
-The normalizer scans structured JSON lines without discarding raw output. It returns token, cost, elapsed-time, turn, command, and byte fields when the harness reports them, with zeroes for unavailable fields.
+The result normalizer extracts the final assistant text from recognized structured event streams without hiding the raw output. It returns `undefined` when no final message is recognized.
+
+The usage normalizer scans structured JSON lines without discarding raw output. It returns token, cost, elapsed-time, turn, command, and byte fields when the harness reports them, with zeroes for unavailable fields.
