@@ -109,7 +109,7 @@ Secrets are never values. Literal `Authorization`/`Cookie` headers, secret-looki
 | Harness | How servers are passed | Tool allowlist |
 |---|---|---|
 | Claude | inline `--mcp-config <json>` with `--strict-mcp-config`; secrets as `${NAME}` | `--allowedTools mcp__<name>__<tool>` (or `mcp__<name>`), name kept as written |
-| Codex | `-c mcp_servers.<name>.*` overrides with `--ignore-user-config`; secrets via `env_vars`, `bearer_token_env_var`, `env_http_headers`; `--disable apps` keeps ChatGPT connectors out | `enabled_tools` |
+| Codex | `-c mcp_servers.<name>.*` overrides with `--ignore-user-config`; secrets via `env_vars`, `bearer_token_env_var`, `env_http_headers`; `--disable apps` (only when MCP servers are set) keeps ChatGPT connectors out | `enabled_tools` |
 | Pi | `--no-extensions -e builtin:mcp -e <supportDir>/pi-mcp-servers.mjs`; servers in `AGENT_BIND_PI_MCP_SERVERS`; secrets as `${NAME}` | explicit `--tools ...,mcp__<name>__<tool>` |
 
 Pi has no inline MCP flag, so its plan carries one static support file (the same bytes every run) and needs `supportDir`, an absolute path where the caller writes it. Pi's own agent directory, auth, and models are left alone. For host runs, `prepareInvocation` from `effect-agent-bind/support` creates a private temp directory, writes the files, and removes it when the Effect scope closes:

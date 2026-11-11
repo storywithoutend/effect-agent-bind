@@ -122,8 +122,9 @@ const claudePlan = (
 const codexPlan = (
   agent: ResolvedAgent,
   request: InvocationRequest,
-): InvocationPlan =>
-  basePlan(
+): InvocationPlan => {
+  const servers = mcpServers(request);
+  return basePlan(
     agent,
     request,
     [
@@ -140,14 +141,15 @@ const codexPlan = (
       "-C",
       request.cwd,
       // ChatGPT app connectors arrive as an MCP server even with --ignore-user-config.
-      "--disable",
-      "apps",
-      ...codexMcpOverrides(mcpServers(request)),
+      // Only MCP runs turn them off, so plans without MCP stay as they were.
+      ...(servers.length === 0 ? [] : ["--disable", "apps"]),
+      ...codexMcpOverrides(servers),
       ...modelArgs("--model", request.model),
       request.prompt,
     ],
     "never-danger-full-access",
   );
+};
 
 const PI_BUILTIN_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"] as const;
 
