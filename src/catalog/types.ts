@@ -104,6 +104,11 @@ export type InvocationRequest = {
   readonly timeoutMs?: number;
   readonly mcpServers?: readonly McpServer[];
   /**
+   * Absolute paths, as seen by the agent process, of skill files to load
+   * explicitly (Pi `--skill`). Global skills stay disabled. Pi only.
+   */
+  readonly skills?: readonly string[];
+  /**
    * Absolute directory, as seen by the agent process, where the caller will
    * write the plan's `supportFiles`. Only needed when an adapter cannot take
    * the configuration inline (Pi with MCP servers). `prepareInvocation` from

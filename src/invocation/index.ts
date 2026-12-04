@@ -196,6 +196,7 @@ const piPlan = (
         ? ["--no-mcp"]
         : ["-e", "builtin:mcp", "-e", `${request.supportDir}/${PI_MCP_BRIDGE_FILE}`]),
       "--no-skills",
+      ...(request.skills ?? []).flatMap((skill) => ["--skill", skill]),
       "--no-prompt-templates",
       "--no-themes",
       "--no-context-files",
@@ -296,6 +297,13 @@ export const createInvocationPlan = (
       "unsupported_policy",
       `${agent.id} has no fail-closed MCP invocation plan`,
     );
+  }
+  const skills = request.skills ?? [];
+  if (skills.some((skill) => !skill.startsWith("/") || skill.includes("\0"))) {
+    throw new InvocationPlanError("invalid_request", "skills must be absolute paths");
+  }
+  if (skills.length > 0 && agent.id !== "pi") {
+    throw new InvocationPlanError("unsupported_policy", `${agent.id} has no explicit skill loading in this adapter`);
   }
   if (request.supportDir !== undefined && !request.supportDir.startsWith("/")) {
     throw new InvocationPlanError("invalid_request", "supportDir must be an absolute path");

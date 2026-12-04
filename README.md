@@ -82,6 +82,8 @@ Unattended plans assume the caller already provides the security boundary. In pa
 
 Plans contain command, arguments, cwd, environment additions, model, timeout, output format, session mode, permission mode, required environment names, and optional non-secret support files. They contain no generated policy files, sandbox profiles, isolation receipts, credential material, or host execution code. The caller validates and materializes support files inside its workspace before execution.
 
+Pi disables discovered skills by default. Set `skills` to absolute `SKILL.md` paths to load only those files with repeated `--skill` flags. Other harnesses reject a non-empty `skills` list because this adapter has no equivalent explicit loading rule for them.
+
 ### MCP servers
 
 `mcpServers` is one interface for every harness that supports MCP (Claude, Codex, Pi). Each entry is either stdio or streamable HTTP:

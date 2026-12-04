@@ -227,3 +227,31 @@ describe("createInvocationPlan", () => {
     );
   });
 });
+
+describe("skills", () => {
+  it("loads only the requested skill files for pi, after --no-skills", () => {
+    const plan = createInvocationPlan(agent("pi"), request({ skills: ["/work/case-data/skill/SKILL.md"] }));
+    const noSkills = plan.args.indexOf("--no-skills");
+    const skill = plan.args.indexOf("--skill");
+    expect(noSkills).toBeGreaterThanOrEqual(0);
+    expect(skill).toBeGreaterThan(noSkills);
+    expect(plan.args[skill + 1]).toBe("/work/case-data/skill/SKILL.md");
+    expect(plan.args.indexOf("--")).toBeGreaterThan(skill);
+  });
+
+  it("adds no --skill when skills are omitted", () => {
+    expect(createInvocationPlan(agent("pi"), request()).args).not.toContain("--skill");
+  });
+
+  it("rejects relative skill paths", () => {
+    expect(() => createInvocationPlan(agent("pi"), request({ skills: ["SKILL.md"] }))).toThrow(InvocationPlanError);
+  });
+
+  it("rejects skill paths containing NUL", () => {
+    expect(() => createInvocationPlan(agent("pi"), request({ skills: ["/work/skill\0/SKILL.md"] }))).toThrow(InvocationPlanError);
+  });
+
+  it.each(["claude", "codex", "gemini", "grok"] as const)("rejects skills for %s, which has no explicit skill flag here", (id) => {
+    expect(() => createInvocationPlan(agent(id), request({ skills: ["/work/SKILL.md"] }))).toThrow(InvocationPlanError);
+  });
+});

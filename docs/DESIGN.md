@@ -37,7 +37,7 @@ Claude and Pi expose a `files` profile that omits process tools. The `full` prof
 
 ## Unattended execution
 
-The unattended plans are intended for an external sandbox. Claude receives an explicit allowed-tool set. Codex disables its inner sandbox and uses a non-interactive approval policy. Pi receives explicit built-in tools and disables user extensions, MCP, skills, prompt templates, themes, context files, and session persistence.
+The unattended plans are intended for an external sandbox. Claude receives an explicit allowed-tool set. Codex disables its inner sandbox and uses a non-interactive approval policy. Pi receives explicit built-in tools and disables user extensions, MCP, discovered skills, prompt templates, themes, context files, and session persistence. A request may load named absolute skill paths after `--no-skills`; other harnesses reject a non-empty skill list.
 
 These flags are harness configuration, not isolation. A caller must not run an unattended plan in an untrusted host checkout.
 
